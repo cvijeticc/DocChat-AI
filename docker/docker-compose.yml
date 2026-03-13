@@ -1,0 +1,85 @@
+# Docker Compose for DocChat AI
+#
+# Services:
+# - app: FastAPI backend (port 8000)
+# - ollama: Local LLM server (port 11434)
+# - streamlit: Frontend UI (port 8501)
+#
+# Usage:
+#   docker-compose up --build        # Start all services
+#   docker-compose down              # Stop all services
+#   docker-compose logs -f app       # Follow app logs
+
+version: "3.8"
+
+services:
+  # ==================== FastAPI Backend ====================
+  app:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    container_name: doc-qa-api
+    ports:
+      - "8000:8000"
+    environment:
+      - DATABASE_URL=sqlite:///./app_data.db
+      - CHROMA_PERSIST_DIR=./chroma_data
+      - UPLOAD_DIR=./uploads
+      - OLLAMA_BASE_URL=http://ollama:11434
+      - OLLAMA_MODEL=mistral
+      - DEFAULT_LLM_PROVIDER=ollama
+      - EMBEDDING_MODEL=sentence-transformers/all-MiniLM-L6-v2
+      - DEBUG=false
+    volumes:
+      - app_data:/app/chroma_data
+      - app_uploads:/app/uploads
+    depends_on:
+      - ollama
+    restart: unless-stopped
+    networks:
+      - doc-qa-network
+
+  # ==================== Ollama LLM Server ====================
+  ollama:
+    image: ollama/ollama:latest
+    container_name: doc-qa-ollama
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama_data:/root/.ollama
+    restart: unless-stopped
+    networks:
+      - doc-qa-network
+    # Pull the model on first start (run manually after first docker-compose up):
+    # docker exec -it doc-qa-ollama ollama pull mistral
+
+  # ==================== Streamlit Frontend ====================
+  streamlit:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    container_name: doc-qa-frontend
+    ports:
+      - "8501:8501"
+    command: streamlit run frontend/streamlit_app.py --server.port 8501 --server.address 0.0.0.0
+    environment:
+      - API_URL=http://app:8000
+    depends_on:
+      - app
+    restart: unless-stopped
+    networks:
+      - doc-qa-network
+
+# ==================== Volumes ====================
+volumes:
+  app_data:
+    driver: local
+  app_uploads:
+    driver: local
+  ollama_data:
+    driver: local
+
+# ==================== Networks ====================
+networks:
+  doc-qa-network:
+    driver: bridge
